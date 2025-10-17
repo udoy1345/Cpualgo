@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>CPU Scheduling Simulator with Preemptive Priority</title>
+<style>
+body { font-family: Arial, sans-serif; background: #0b1220; color: #f1f1f1; margin: 0; padding: 20px; }
+.container { max-width: 1000px; margin: auto; }
+h1 { text-align: center; color: #00c2d3; }
+.card { background: #111b2f; padding: 15px; border-radius: 10px; margin-bottom: 15px; }
+input, select, button { padding: 8px; border-radius: 6px; border: none; }
+button { background: #00c2d3; color: #000; font-weight: bold; cursor: pointer; }
+button:hover { background: #04b0c0; }
+table { width: 100%; border-collapse: collapse; margin-top: 10px; text-align: center; }
+th, td { border-bottom: 1px solid #2a2a2a; padding: 6px; }
+canvas { width: 100%; background: #0f1b33; border-radius: 6px; margin-top: 10px; }
+label { display: block; margin-top: 5px; font-size: 14px; color: #bbb; }
+.flex { display: flex; gap: 10px; flex-wrap: wrap; }
+.metric { background: #1a2944; padding: 6px 10px; border-radius: 6px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>CPU Scheduling Simulator</h1>
+
+  <div class="card">
+    <div class="flex">
+      <div><label>PID</label><input id="pid" value="P1"></div>
+      <div><label>Arrival</label><input id="arrival" type="number" min="0" value="0"></div>
+      <div><label>Burst</label><input id="burst" type="number" min="1" value="5"></div>
+      <div><label>Priority</label><input id="priority" type="number" min="0" value="1"></div>
+    </div>
+    <div class="flex" style="margin-top:8px;">
+      <button id="addBtn">Add</button>
+      <button id="clearBtn" style="background:#333;color:#fff;">Clear</button>
+      <select id="algorithm">
+        <option value="fcfs">FCFS</option>
+        <option value="sjf">SJF (Non-preemptive)</option>
+        <option value="srtf">SRTF (Preemptive)</option>
+        <option value="priority-non">Priority (Non-preemptive)</option>
+        <option value="priority-pre">Priority (Preemptive)</option>
+        <option value="rr">Round Robin</option>
+      </select>
+      <input id="quantum" type="number" min="1" value="2" style="width:80px" placeholder="Quantum">
+      <select id="priorityMode">
+        <option value="lowHigh">Lower = Higher Priority</option>
+        <option value="highHigh">Higher = Higher Priority</option>
+      </select>
+      <button id="runBtn">Run</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Process Table</h3>
+    <table id="procTable"><thead><tr><th>PID</th><th>Arrival</th><th>Burst</th><th>Priority</th><th>Action</th></tr></thead><tbody></tbody></table>
+  </div>
+
+  <div class="card">
+    <h3>Results</h3>
+    <div id="metrics" class="flex"></div>
+    <table id="resultTable"><thead><tr><th>PID</th><th>Arrival</th><th>Burst</th><th>CT</th><th>TAT</th><th>WT</th></tr></thead><tbody></tbody></table>
+    <canvas id="gantt" height="100"></canvas>
+  </div>
+</div>
+
+<script>
+const processes = [];
+const addBtn = document.getElementById('addBtn');
+const runBtn = document.getElementById('runBtn');
+const clearBtn = document.getElementById('clearBtn');
+const procBody = document.querySelector('#procTable tbody');
+const resultBody = document.querySelector('#resultTable tbody');
+const metricsDiv = document.getElementById('metrics');
+const gantt = document.getElementById('gantt');
+const ctx = gantt.getContext('2d');
+
+function renderTable() {
+  procBody.innerHTML = "";
+  processes.forEach((p,i)=>{
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${p.pid}</td><td>${p.arrival}</td><td>${p.burst}</td><td>${p.priority}</td>
+    <td><button onclick="delProc(${i})">Delete</button></td>`;
+    procBody.appendChild(tr);
+  });
+}
+function delProc(i){ processes.splice(i,1); renderTable(); }
+
+addBtn.onclick = () => {
+  const pid = document.getElementById('pid').value.trim() || `P${processes.length+1}`;
+  const arrival = +document.getElementById('arrival').value;
+  const burst = +document.getElementById('burst').value;
+  const priority = +document.getElementById('priority').value;
+  if (burst<=0) return alert('Burst > 0');
+  processes.push({pid,arrival,burst,priority});
+  renderTable();
+};
+clearBtn.onclick = ()=>{processes.length=0;renderTable();clearResults();};
+
+function clearResults(){resultBody.innerHTML="";metricsDiv.innerHTML="";ctx.clearRect(0,0,gantt.width,gantt.height);}
+
+runBtn.onclick = ()=>{
+  if(processes.length===0) return alert("Add processes first!");
+  const alg = document.getElementById('algorithm').value;
+  const q = +document.getElementById('quantum').value || 1;
+  const mode = document.getElementById('priorityMode').value;
+  const clone = processes.map(p=>({...p}));
+  let schedule=[];
+  if(alg==='fcfs') schedule=fcfs(clone);
+  else if(alg==='sjf') schedule=sjfNon(clone);
+  else if(alg==='srtf') schedule=srtf(clone);
+  else if(alg==='priority-non') schedule=priorityNon(clone,mode);
+  else if(alg==='priority-pre') schedule=priorityPre(clone,mode);
+  else if(alg==='rr') schedule=rr(clone,q);
+  const result=computeTimes(schedule,clone);
+  showResults(result);
+  drawGantt(schedule);
+};
+
+// ---------- Algorithms ---------- //
+function fcfs(p){
+  p.sort((a,b)=>a.arrival-b.arrival);
+  let time=p[0].arrival, sch=[];
+  for(const pr of p){
+    if(time<pr.arrival) sch.push({pid:'Idle',start:time,end:pr.arrival}), time=pr.arrival;
+    sch.push({pid:pr.pid,start:time,end:time+pr.burst});
+    time+=pr.burst;
+  } return sch;
+}
+function sjfNon(p){
+  let t=Math.min(...p.map(x=>x.arrival)), done=0, n=p.length, sch=[];
+  while(done<n){
+    const avail=p.filter(x=>x.arrival<=t && !x.done);
+    if(avail.length===0){let na=Math.min(...p.filter(x=>!x.done).map(x=>x.arrival));
+      sch.push({pid:'Idle',start:t,end:na});t=na;continue;}
+    avail.sort((a,b)=>a.burst-b.burst);
+    const cur=avail[0];
+    sch.push({pid:cur.pid,start:t,end:t+cur.burst});
+    t+=cur.burst;cur.done=1;done++;
+  }return sch;
+}
+function srtf(p){
+  p.forEach(x=>x.rem=x.burst);
+  let t=Math.min(...p.map(x=>x.arrival)), done=0, sch=[], last=null;
+  while(done<p.length){
+    const avail=p.filter(x=>x.arrival<=t && x.rem>0);
+    if(avail.length===0){let na=Math.min(...p.filter(x=>x.rem>0).map(x=>x.arrival));
+      sch.push({pid:'Idle',start:t,end:na});t=na;continue;}
+    avail.sort((a,b)=>a.rem-b.rem);
+    const cur=avail[0];
+    if(!sch.length||sch[sch.length-1].pid!==cur.pid) sch.push({pid:cur.pid,start:t,end:t+1});
+    else sch[sch.length-1].end++;
+    cur.rem--;t++;
+    if(cur.rem===0) done++;
+  }return sch;
+}
+function priorityNon(p,mode){
+  let t=Math.min(...p.map(x=>x.arrival)), done=0, sch=[];
+  while(done<p.length){
+    const avail=p.filter(x=>x.arrival<=t && !x.done);
+    if(avail.length===0){let na=Math.min(...p.filter(x=>!x.done).map(x=>x.arrival));
+      sch.push({pid:'Idle',start:t,end:na});t=na;continue;}
+    avail.sort((a,b)=>{
+      return mode==='lowHigh' ? a.priority-b.priority : b.priority-a.priority;
+    });
+    const cur=avail[0];
+    sch.push({pid:cur.pid,start:t,end:t+cur.burst});
+    t+=cur.burst;cur.done=1;done++;
+  }return sch;
+}
+function priorityPre(p,mode){
+  p.forEach(x=>x.rem=x.burst);
+  let t=Math.min(...p.map(x=>x.arrival)), done=0, sch=[];
+  while(done<p.length){
+    const avail=p.filter(x=>x.arrival<=t && x.rem>0);
+    if(avail.length===0){let na=Math.min(...p.filter(x=>x.rem>0).map(x=>x.arrival));
+      sch.push({pid:'Idle',start:t,end:na});t=na;continue;}
+    avail.sort((a,b)=>{
+      return mode==='lowHigh' ? a.priority-b.priority : b.priority-a.priority;
+    });
+    const cur=avail[0];
+    if(!sch.length||sch[sch.length-1].pid!==cur.pid) sch.push({pid:cur.pid,start:t,end:t+1});
+    else sch[sch.length-1].end++;
+    cur.rem--;t++;
+    if(cur.rem===0) done++;
+  }return sch;
+}
+function rr(p,q){
+  p.forEach(x=>x.rem=x.burst);
+  let t=Math.min(...p.map(x=>x.arrival)), queue=[], sch=[];
+  function enqueue(time){p.filter(x=>x.arrival<=time&&!x.added&&x.rem>0).forEach(x=>{queue.push(x);x.added=1;});}
+  enqueue(t);
+  while(queue.length>0){
+    const cur=queue.shift();
+    const run=Math.min(cur.rem,q);
+    sch.push({pid:cur.pid,start:t,end:t+run});
+    t+=run;cur.rem-=run;
+    enqueue(t);
+    if(cur.rem>0) queue.push(cur);
+  }
+  return sch;
+}
+
+// ---------- Results ---------- //
+function computeTimes(sch,procs){
+  const map={};
+  procs.forEach(p=>map[p.pid]={pid:p.pid,arrival:p.arrival,burst:p.burst});
+  sch.forEach(s=>{ if(s.pid!=='Idle') map[s.pid].ct=s.end; });
+  const rows=[];
+  for(const k in map){
+    const p=map[k];
+    p.tat=p.ct-p.arrival;
+    p.wt=p.tat-p.burst;
+    rows.push(p);
+  }
+  const avgWT=rows.reduce((a,b)=>a+b.wt,0)/rows.length;
+  const avgTAT=rows.reduce((a,b)=>a+b.tat,0)/rows.length;
+  return {rows,avgWT,avgTAT,sch};
+}
+function showResults(res){
+  resultBody.innerHTML="";
+  res.rows.forEach(r=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td>${r.pid}</td><td>${r.arrival}</td><td>${r.burst}</td><td>${r.ct}</td><td>${r.tat}</td><td>${r.wt}</td>`;
+    resultBody.appendChild(tr);
+  });
+  metricsDiv.innerHTML=`<div class="metric">Avg WT: ${res.avgWT.toFixed(2)}</div><div class="metric">Avg TAT: ${res.avgTAT.toFixed(2)}</div>`;
+}
+
+// ---------- Gantt Chart ---------- //
+function drawGantt(sch){
+  const minT=Math.min(...sch.map(s=>s.start));
+  const maxT=Math.max(...sch.map(s=>s.end));
+  const dur=maxT-minT;
+  const w=gantt.width, h=gantt.height;
+  ctx.clearRect(0,0,w,h);
+  const colors={};
+  let colorList=['#ff9f43','#10b981','#60a5fa','#f472b6','#a78bfa','#f87171','#34d399','#22d3ee'];
+  function getColor(pid){if(!colors[pid]) colors[pid]=colorList[Object.keys(colors).length%colorList.length];return colors[pid];}
+  sch.forEach(seg=>{
+    const x=(seg.start-minT)/dur*w;
+    const width=(seg.end-seg.start)/dur*w;
+    ctx.fillStyle=seg.pid==='Idle'?'#333':getColor(seg.pid);
+    ctx.fillRect(x,20,width,40);
+    ctx.fillStyle='#000';
+    ctx.font='12px Arial';
+    if(seg.pid!=='Idle') ctx.fillText(seg.pid,x+width/2-8,45);
+  });
+}
+</script>
+</body>
+</html>
