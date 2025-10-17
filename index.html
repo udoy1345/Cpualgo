@@ -18,12 +18,49 @@ canvas { width: 100%; background: #0f1b33; border-radius: 6px; margin-top: 10px;
 label { display: block; margin-top: 5px; font-size: 14px; color: #bbb; }
 .flex { display: flex; gap: 10px; flex-wrap: wrap; }
 .metric { background: #1a2944; padding: 6px 10px; border-radius: 6px; }
+.dev-title {
+  font-size: 1.5rem;
+  white-space: nowrap;
+  overflow: hidden;
+  border-right: 3px solid #7c3aed;
+  width: 0;
+  animation: typing 3.5s steps(40, end), blink 0.6s step-end infinite alternate;
+  color: #e2e8f0;
+  font-family: 'Courier New', monospace;
+  text-align: center;
+}
+
+.dev-subtitle {
+  font-size: 1.2rem;
+  opacity: 0;
+  transform: translateY(10px);
+  animation: fadeIn 1s ease forwards;
+  animation-delay: 3.8s;
+  color: #7dd3fc;
+  letter-spacing: 1px;
+  text-align: center;
+  font-family: 'Courier New', monospace;
+}
+
+@keyframes typing {
+  from { width: 0; }
+  to { width: 22ch; }
+}
+
+@keyframes blink {
+  50% { border-color: transparent; }
+}
+
+@keyframes fadeIn {
+  to { opacity: 1; transform: translateY(0); }
+}
 </style>
 </head>
 <body>
 <div class="container">
   <h1>CPU Scheduling Simulator</h1>
-  <h1>DEV- Udoy Shanker Das (github@udoy1345)</h1>
+<div class="dev-title"># DEV- Udoy Shanker Das</div>
+<div class="dev-subtitle">(github@udoy1345)</div>
 
   <div class="card">
     <div class="flex">
